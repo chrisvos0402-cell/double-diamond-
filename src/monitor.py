@@ -8,35 +8,66 @@ meetwaarden loggen naar een CSV-bestand.
 
 from __future__ import annotations
 
-import argparse
 import csv
 import sys
 import time
 from datetime import datetime
 from pathlib import Path
 
+# psutil (Python System and Process Utilities) is een library om systeeminformatie op te vragen.
 import psutil
+
+# ============================================================
+# INSTELLINGEN - PAS DIT AAN IN DE CODE
+# ============================================================
+# Hier kun je zelf kiezen hoe de monitor werkt.
+# Verander de waarden hieronder en sla het bestand op.
+
+# Welk pad/schijf gemeten wordt (standaard: je home-map).
+PAD = str(Path.home())
+
+# Hoeveel seconden de monitor wacht tussen elke meting.
+INTERVAL = 2.0
+
+# Vanaf welk percentage er "WAARSCHUWING" getoond wordt.
+DREMPEL = 80.0
+
+# Logging naar CSV aan of uit:
+# True  = metingen opslaan in een CSV-bestand
+# False = geen CSV-bestand maken
+LOGGING_AAN = False
+
+# Naam/bestand waar de metingen worden opgeslagen als LOGGING_AAN = True.
+# Het bestand komt in de map waar je het commando uitvoert.
+LOG_BESTAND = "metingen.csv"
+# ============================================================
 
 
 def formaat_bytes(aantal_bytes: float) -> str:
     """Zet bytes om naar een leesbare eenheid (GB)."""
+    # 1 GB wordt hier berekend als 1024^3 bytes.
     gib = aantal_bytes / (1024 ** 3)
     return f"{gib:.2f} GB"
 
 
 def lees_systeeminfo(pad: str) -> dict:
-    """Verzamel systeeminformatie voor de monitor."""
+    """Leest CPU-, RAM-, schijf- en systeeminformatie uit en geeft alles terug als dictionary."""
     ram = psutil.virtual_memory()
     schijf = psutil.disk_usage(pad)
+
+    # interval=None geeft meteen een waarde terug; de echte eerste meting wordt in main() geïnitialiseerd.
     cpu = psutil.cpu_percent(interval=None)
+
     cores_logisch = psutil.cpu_count(logical=True) or 0
     cores_fysiek = psutil.cpu_count(logical=False) or 0
     uptime_seconden = max(0, time.time() - psutil.boot_time())
+
+    # Load average = gemiddelde systeembelasting over 1, 5 en 15 minuten (Linux/Unix).
     load1, load5, load15 = (0.0, 0.0, 0.0)
     try:
         load1, load5, load15 = psutil.getloadavg()
     except (AttributeError, OSError):
-        # Niet elk platform ondersteunt load average op dezelfde manier.
+        # Niet elk systeem ondersteunt load average op dezelfde manier.
         pass
 
     return {
@@ -61,11 +92,13 @@ def lees_systeeminfo(pad: str) -> dict:
 
 
 def formaat_uptime(seconden: float) -> str:
-    """Maak van seconden een korte uptime-tekst."""
+    """Zet uptime in seconden om naar een korte tekst zoals '1u 2m'."""
     totaal = int(seconden)
+    # divmod geeft (quotient, rest) terug, handig om seconden op te splitsen.
     dagen, rest = divmod(totaal, 86400)
     uren, rest = divmod(rest, 3600)
     minuten, _ = divmod(rest, 60)
+
     delen = []
     if dagen:
         delen.append(f"{dagen}d")
@@ -75,14 +108,14 @@ def formaat_uptime(seconden: float) -> str:
 
 
 def status_label(percentage: float, drempel: float) -> str:
-    """Geef een waarschuwing als een waarde boven de drempel zit."""
+    """Geeft 'WAARSCHUWING' terug als een waarde boven de drempel zit, anders 'OK'."""
     if percentage >= drempel:
         return "WAARSCHUWING"
     return "OK"
 
 
-def maak_scherm(info: dict, drempel: float) -> str:
-    """Bouw de tekstweergave voor de terminal."""
+def maak_scherm(info: dict, drempel: float, log_pad: Path | None) -> str:
+    """Maakt de volledige tekst die in de terminal getoond wordt."""
     regels = [
         "=== Linux Systeemmonitor ===",
         f"Tijd: {info['tijd']}",
@@ -104,6 +137,7 @@ def maak_scherm(info: dict, drempel: float) -> str:
         f"Schijf vrij: {formaat_bytes(info['schijf_vrij'])}",
         "",
         f"Drempel voor waarschuwing: {drempel:.0f}%",
+        f"Logging naar CSV: {'aan (' + str(log_pad) + ')' if log_pad else 'uit'}",
         "Druk op Ctrl+C om te stoppen.",
         "============================",
     ]
@@ -111,9 +145,14 @@ def maak_scherm(info: dict, drempel: float) -> str:
 
 
 def schrijf_csv(info: dict, csv_pad: Path) -> None:
-    """Schrijf een meetregel naar een CSV-bestand."""
+    """Schrijft één meting weg naar een CSV-bestand en maakt de kopregel aan als het bestand nog niet bestaat."""
+    # Maak de map aan als die nog niet bestaat (bijv. als je later een submap gebruikt).
     csv_pad.parent.mkdir(parents=True, exist_ok=True)
+
+    # Als het bestand nog niet bestaat, moeten we straks eerst de kolomnamen schrijven.
     bestand_bestaat = csv_pad.exists()
+
+    # Dit zijn de vaste kolommen die in het CSV-bestand komen.
     velden = [
         "tijd",
         "cpu",
@@ -128,105 +167,59 @@ def schrijf_csv(info: dict, csv_pad: Path) -> None:
         "load5",
         "load15",
     ]
+
+    # 'a' = append: nieuwe metingen worden onderaan toegevoegd i.p.v. overschreven.
+    # newline="" voorkomt lege regels tussen CSV-rijen op sommige systemen.
     with csv_pad.open("a", newline="", encoding="utf-8") as bestand:
+        # DictWriter koppelt dictionary-keys aan CSV-kolommen.
         schrijver = csv.DictWriter(bestand, fieldnames=velden)
         if not bestand_bestaat:
             schrijver.writeheader()
         schrijver.writerow({veld: info[veld] for veld in velden})
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Toon een live Linux-systeemmonitor in de terminal."
-    )
-    parser.add_argument(
-        "--pad",
-        default=str(Path.home()),
-        help="Pad waarvan schijfgebruik wordt gemeten (standaard: je home-map).",
-    )
-    parser.add_argument(
-        "--interval",
-        type=float,
-        default=2.0,
-        help="Aantal seconden tussen metingen (standaard: 2).",
-    )
-    parser.add_argument(
-        "--drempel",
-        type=float,
-        default=80.0,
-        help="Percentage waarbij een waarschuwing wordt getoond (standaard: 80).",
-    )
-    parser.add_argument(
-        "--aantal",
-        type=int,
-        default=0,
-        help="Aantal metingen (0 = oneindig doorlopen, standaard: 0).",
-    )
-    parser.add_argument(
-        "--log",
-        default="",
-        help="Optioneel CSV-bestand om metingen in op te slaan, bijv. logs/meting.csv.",
-    )
-    parser.add_argument(
-        "--eenmalig",
-        action="store_true",
-        help="Voer één meting uit en stop (handig voor testen).",
-    )
-    return parser.parse_args()
-
-
 def main() -> int:
-    args = parse_args()
+    """Start de monitor, controleert de invoer en toont steeds opnieuw de metingen."""
+    # Gebruik de instellingen die bovenaan in dit bestand staan.
+    interval = INTERVAL
+    drempel = DREMPEL
+    meetpad = str(Path(PAD).expanduser())
+    log_pad = Path(LOG_BESTAND) if LOGGING_AAN else None
 
-    if args.interval <= 0:
-        print("Fout: --interval moet groter zijn dan 0.", file=sys.stderr)
+    # Eenvoudige controles op de instellingen.
+    if interval <= 0:
+        print("Fout: INTERVAL moet groter zijn dan 0.", file=sys.stderr)
         return 2
-    if not 0 <= args.drempel <= 100:
-        print("Fout: --drempel moet tussen 0 en 100 liggen.", file=sys.stderr)
+    if not 0 <= drempel <= 100:
+        print("Fout: DREMPEL moet tussen 0 en 100 liggen.", file=sys.stderr)
         return 2
-    if args.aantal < 0:
-        print("Fout: --aantal mag niet negatief zijn.", file=sys.stderr)
-        return 2
-
-    meetpad = str(Path(args.pad).expanduser())
     if not Path(meetpad).exists():
         print(f"Fout: pad bestaat niet: {meetpad}", file=sys.stderr)
         return 2
 
-    log_pad = Path(args.log).expanduser() if args.log else None
-
-    # Eerste aanroep initialiseert psutil's CPU-meting.
+    # Eerste CPU-meting initialiseren; de volgende metingen zijn daardoor betrouwbaarder.
     psutil.cpu_percent(interval=None)
 
-    metingen = 0
     try:
         while True:
-            if args.eenmalig:
-                # Korte meetperiode voor een representatieve CPU-waarde.
-                time.sleep(min(args.interval, 1.0))
-            else:
-                time.sleep(args.interval)
+            time.sleep(interval)
 
             info = lees_systeeminfo(meetpad)
-            scherm = maak_scherm(info, args.drempel)
+            scherm = maak_scherm(info, drempel, log_pad)
 
-            # Scherm wissen en opnieuw tekenen (ANSI).
+            # ANSI-escape codes: cursor naar home (\033[H) en scherm wissen (\033[J).
             sys.stdout.write("\033[H\033[J")
             sys.stdout.write(scherm + "\n")
-            sys.stdout.flush()
+            sys.stdout.flush()  # Direct tonen op het scherm.
 
             if log_pad is not None:
                 schrijf_csv(info, log_pad)
-
-            metingen += 1
-            if args.eenmalig:
-                return 0
-            if args.aantal and metingen >= args.aantal:
-                return 0
     except KeyboardInterrupt:
+        # Ctrl+C stopt de while-loop netjes zonder lange foutmelding.
         print("\nMonitor gestopt door gebruiker.")
         return 0
 
 
 if __name__ == "__main__":
+    # SystemExit geeft de returnwaarde van main() door als exit-code.
     raise SystemExit(main())

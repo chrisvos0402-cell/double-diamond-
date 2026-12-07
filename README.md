@@ -13,8 +13,7 @@ De monitor toont live informatie over je systeem in de terminal en kan metingen 
 - Toont **uptime** en **load average** (1/5/15 minuten)
 - Geeft een **waarschuwing** wanneer CPU/RAM/schijf boven een instelbare drempel komt
 - Verversing op een instelbaar interval
-- Kan metingen **loggen naar CSV** (handig voor testen/bewijslast in fase 3)
-- Kan éénmalig draaien (`--eenmalig`) of een vast aantal metingen uitvoeren
+- Logging naar CSV kan **aan of uit** worden gezet in de code
 
 ## Projectstructuur
 
@@ -47,59 +46,45 @@ python3 -m pip install -r requirements.txt
 
 ## Gebruik
 
-### Live monitor starten (standaard)
+### Monitor starten
 
 ```bash
+cd /home/christian/projecten/dubble-dimond/DD
 python3 src/monitor.py
 ```
 
-Standaard:
-- meet het schijfgebruik van je home-map (`~`)
-- ververst elke 2 seconden
-- waarschuwt vanaf 80%
-
 Stoppen met `Ctrl+C`.
 
-### Handige voorbeelden
+## Instellingen aanpassen (in de code)
 
-Eenmalige meting (handig om snel te testen):
+De instellingen staan bovenaan in `src/monitor.py` in het blok `INSTELLINGEN - PAS DIT AAN IN DE CODE`.
 
-```bash
-python3 src/monitor.py --eenmalig
+```python
+PAD = str(Path.home())     # Welk pad/schijf gemeten wordt
+INTERVAL = 2.0             # Aantal seconden tussen metingen
+DREMPEL = 80.0             # Waarschuwing vanaf dit percentage
+LOGGING_AAN = False        # True = CSV aan, False = CSV uit
+LOG_BESTAND = "metingen.csv"  # Naam van het CSV-bestand
 ```
 
-Andere map meten (bijvoorbeeld de root-schijf):
+### Wat je hiermee kunt instellen
 
-```bash
-python3 src/monitor.py --pad /
-```
+- **`PAD`**: welke map/schijf je wilt meten (bijvoorbeeld `"/"` of `str(Path.home())`)
+- **`INTERVAL`**: hoe vaak de monitor ververst (in seconden)
+- **`DREMPEL`**: wanneer de monitor `WAARSCHUWING` toont
+- **`LOGGING_AAN`**: CSV-logging aan/uit
+- **`LOG_BESTAND`**: bestandsnaam voor de metingen
 
-Sneller verversen en lagere waarschuwingsdrempel:
+## CSV-logging (aan/uit)
 
-```bash
-python3 src/monitor.py --interval 1 --drempel 70
-```
+- Zet `LOGGING_AAN = False` als je **geen** CSV-bestand wilt.
+- Zet `LOGGING_AAN = True` als je metingen wilt opslaan.
 
-Metingen loggen naar CSV:
+Als logging aan staat, wordt er een bestand `metingen.csv` gemaakt in de map waar je het commando uitvoert.  
+Nieuwe metingen worden onderaan het bestand toegevoegd.
 
-```bash
-python3 src/monitor.py --interval 5 --log logs/meting.csv
-```
-
-Exact 10 metingen uitvoeren en daarna stoppen:
-
-```bash
-python3 src/monitor.py --interval 2 --aantal 10 --log logs/test.csv
-```
-
-## Opties
-
-- `--pad` : pad waarvan schijfgebruik wordt gemeten (standaard: je home-map)
-- `--interval` : seconden tussen metingen (standaard: `2`)
-- `--drempel` : waarschuwingsdrempel in procenten (standaard: `80`)
-- `--aantal` : aantal metingen (`0` = oneindig, standaard: `0`)
-- `--log` : CSV-bestand om metingen op te slaan
-- `--eenmalig` : voer één meting uit en stop
+Voorbeeld: start de monitor vanuit de projectmap, dan komt het bestand hier:
+`/home/christian/projecten/dubble-dimond/DD/metingen.csv`
 
 ## Double Diamond (korte onderbouwing)
 
@@ -108,23 +93,23 @@ python3 src/monitor.py --interval 2 --aantal 10 --log logs/test.csv
 - Een apart experiment gemaakt (`sorteer/main.py`) om met Python bestanden automatisch te sorteren.
 - De systeemmonitor gekozen als hoofdproject omdat ik die logica beter begrijp.
 - De monitor uitgebreid met:
-  - configureerbare instellingen (pad/interval/drempel)
+  - instelbare instellingen in de code (pad/interval/drempel/logging)
   - waarschuwingen bij hoge belasting
   - extra info (uptime, load average, cores)
   - CSV-logging voor testresultaten/bewijs
-  - foutafhandeling bij ongeldige invoer of een niet-bestaand pad
+  - foutafhandeling bij ongeldige instellingen of een niet-bestaand pad
 
 ### Fase 4 - Deliver (wat opgeleverd wordt)
 - Een werkende, stabiele CLI-applicatie (`src/monitor.py`)
 - Duidelijke installatie- en gebruiksinstructies (deze README)
 - Bewijs van iteratie door prototypes en de verbeterde eindversie
-- Eenvoudig te testen met `--eenmalig` en met CSV-logging
+- Eenvoudig te testen door de monitor te starten en (optioneel) CSV-logging aan te zetten
 
 ## Bekende beperkingen
 
 - De monitor is een **CLI-app** (geen grafische interface).
 - CPU/RAM/schijf zijn de kernmetingen; temperaturen of netwerkgebruik worden (nog) niet gemeten.
-- Voor logging naar CSV wordt het bestand lokaal aangemaakt in de projectmap (of het opgegeven pad).
+- Voor logging naar CSV wordt het bestand lokaal aangemaakt in de map waar je het commando uitvoert.
 
 ## Mogelijke verbeteringen (als er meer tijd is)
 
